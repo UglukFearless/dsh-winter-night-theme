@@ -1,0 +1,62 @@
+{
+  "name": "@uglukfearless/dsh-winter-night-theme",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A cozy New Year's Eve theme for DeepSeek Harness — with fairy lights, snow, and a snowman to bring some holiday spirit to your screen.",
+  "license": "MIT",
+  "author": "uglukfearless",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-theme",
+    "theme",
+    "winter",
+    "christmas",
+    "new-year",
+    "snow",
+    "ui"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uglukfearless/dsh-winter-night-theme.git"
+  },
+  "homepage": "https://github.com/uglukfearless/dsh-winter-night-theme",
+  "bugs": {
+    "url": "https://github.com/uglukfearless/dsh-winter-night-theme/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./assets/*": "./assets/*",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "client.js",
+    "index.js",
+    "cordis.patch.yml",
+    "assets",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "docs"
+  ],
+  "icon": "./icon.svg",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-theme"
+      ]
+    }
+  }
+}
