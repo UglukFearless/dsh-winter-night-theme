@@ -1,13 +1,12 @@
-# Арт сцены — права
+# Artwork License
 
-Весь арт в `assets/` — оригинальный арт темы.
+All artwork in `assets/` is original artwork for the theme.
 
-Арт распространяется вместе с плагином под лицензией MIT (см. `../LICENSE`).
-Коммерческое использование, копирование, изменение и распространение разрешены
-на условиях MIT.
+The artwork is distributed with the plugin under the MIT License (see `../LICENSE`).
+Commercial use, copying, modification, and redistribution are permitted under the MIT terms.
 
-## Если меняете арт
+## If you change the art
 
-Файлы подключаются как изображения, сборка не нужна. После замены SVG под тем же
-именем увеличьте `ART_VERSION` в `client.js`: браузер кеширует ассеты, и без новой
-версии в адресе страница может показать старую картинку.
+Files are loaded as images, so no build is needed. After replacing an SVG under the same
+name, increase `ART_VERSION` in `client.js`: the browser caches assets, and without a new
+version in the URL the page may show the old image.
