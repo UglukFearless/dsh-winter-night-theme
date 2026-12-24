@@ -22,7 +22,8 @@ If you previously installed the theme from a local folder, remove or disable the
 
 ## Compatibility
 
-- Requires DeepSeek Harness with the plugin manager and client plugin support (`dsh.client`). Tested on **DSH 0.2.2-rc.5** in the web profile; not tested in the Desktop app.
+- Requires DeepSeek Harness with the plugin manager and client plugin support (`dsh.client`). Tested on **DSH 0.2.2-rc.5**, **0.3.0-rc.4**, **0.3.0-rc.5** and **0.4.0-alpha.1** in the web profile, and on **DSH 0.2.2-rc.1** and **0.3.0-rc.5** in the Windows Desktop app.
+- The Desktop layout paints its own center-column and caption controls; the theme scopes its Desktop workarounds to `html[data-platform]` / `html[data-windows-titlebar]`, so the Web UI is unaffected.
 - This is a Web UI theme: it relies on DSH's current selectors, markup, and CSS variables. Major UI changes may require an update.
 - There are no user-facing settings: the theme is either enabled or disabled.
 

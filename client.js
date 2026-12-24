@@ -192,11 +192,41 @@ window.__ModuleLoader__.load({
          base color are unstuck. Everything else stays native and opaque. */
       [class*="_frame"]:has(> [class*="_centerCol"]),
       [class*="_root"]:has([class*="_scrollBody"]) { background: transparent !important; }
+      /* Desktop paints the center column with its own opaque base fill (Windows
+         titlebar and macOS layouts), hiding the whole scene; the glass is the only
+         surface that should cover the backdrop. Scope to Desktop so Web is untouched. */
+      html[data-platform] [class*="_centerCol"],
+      html[data-windows-titlebar] [class*="_centerCol"] { background: transparent !important; }
       /* The sidebar paints its fill twice (column + root); one layer is enough. */
       [data-slot="sidebar"] [class*="_root"] { background: transparent !important; }
       [class*="_sidebarCol"] {
         -webkit-backdrop-filter: blur(14px) saturate(1.1);
         backdrop-filter: blur(14px) saturate(1.1);
+      }
+      /* On the Windows titlebar the sidebar toggle is a position:fixed caption control
+         (and the collapsed sidebar adds a second one for New Session). A backdrop-filter
+         on the sidebar column itself would become their containing block, dropping the
+         toggle into the brand row and clipping the controls when collapsed. Put the same
+         blur on an empty pseudo-element (not an ancestor of the controls) instead, and
+         move the scene host below it so the blur samples the scene. Web and macOS keep
+         the original column filter. */
+      html[data-windows-titlebar] #winter-night-backdrop { z-index: -2; }
+      html[data-windows-titlebar] [class*="_sidebarCol"] {
+        position: relative;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+      html[data-windows-titlebar] [class*="_sidebarCol"]::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        -webkit-backdrop-filter: blur(14px) saturate(1.1);
+        backdrop-filter: blur(14px) saturate(1.1);
+      }
+      html[data-windows-titlebar] [data-sidebar-collapsed="true"] [class*="_sidebarCol"]::before {
+        display: none;
       }
       [data-slot="sidebar"] [class$="_selected"] {
         background-color: var(--dsw-specific-sidebar-nav-item-active) !important;
