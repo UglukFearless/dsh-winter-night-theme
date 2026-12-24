@@ -10,7 +10,7 @@ It looks nice, doesn't strain your eyes at night, and doesn't distract from work
 
 ## Install
 
-After the package is published on npm:
+From npm:
 
 1. Open **Plugins → Add plugin**.
 2. In **Name or package address**, paste `@uglukfearless/dsh-winter-night-theme` and click **Install**.
