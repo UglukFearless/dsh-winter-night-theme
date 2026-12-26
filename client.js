@@ -14,6 +14,35 @@ window.__ModuleLoader__.load({
     const ACTIVE_CLEANUP_KEY = '__dshThemeWinterNightCleanup';
 
     /**
+     * User-facing settings. They live in the Host Config of the profile entry
+     * `theme-winter-night` (index.js), are edited through the standard config
+     * form on the bundle's Plugins page, and reach the browser through
+     * ctx.configForms. These defaults mirror the Host schema and are also the
+     * fallback while the settings namespace has not loaded yet.
+     */
+    const SETTINGS_ENTRY_ID = 'theme-winter-night';
+    const SETTINGS_NS = 'theme.winterNight';
+    const SETTINGS_DEFAULTS = Object.freeze({
+      snow: Object.freeze({ enabled: true, intensity: 'occasional', maxFlakes: 360 }),
+      aurora: Object.freeze({ enabled: true, interval: '2-3m', duration: 60 }),
+    });
+    /* Aurora cycle (settings mode only; the preview/demo keep the always-on layer).
+       Rise is fixed at 12 s, fall at 12 s, and peak = max(0, duration − 24) s, where
+       duration is the whole visible event (24–180 s). The interval is a start-to-start
+       range: 2-3m → 120–180 s, 5-8m → 300–480 s, 12-18m → 720–1080 s, uniform random
+       per cycle; the first event starts 10 s after activation or a reschedule. The
+       'constant' position has no timers, and the envelope never overlaps itself. */
+    const AURORA_RISE_SECONDS = 12;
+    const AURORA_FALL_SECONDS = 12;
+    const AURORA_FIRST_DELAY_SECONDS = 10;
+    const AURORA_INTERVAL_RANGES = Object.freeze({
+      '2-3m': Object.freeze([120, 180]),
+      '5-8m': Object.freeze([300, 480]),
+      '12-18m': Object.freeze([720, 1080]),
+    });
+    const AURORA_DEFAULT_INTERVAL = '2-3m';
+
+    /**
      * Palette lifted from concept C (docs/concepts/concept-c-gibrid-zimnyaya-noch.html).
      * Only --dsw-alias-* tokens go through ctx.theme.overrideTokens; everything else in the
      * interface keeps its own styling and just reads different values.
@@ -324,8 +353,97 @@ window.__ModuleLoader__.load({
       .wn-art { position: absolute; display: block; height: auto; user-select: none; }
       .wn-art[data-object="moon"] { top: 4vh; right: 4vw; width: var(--wn-moon-size); }
 
-      /* Falling stars (D-043) are the deepest canvas: before hills, decor and the main
-         canvas in .wn-scene. Dark-only; reduced motion hides them entirely. */
+      /* Aurora (northern lights): the three-band effect from the CodePen "CSS Aurora
+         Background Animation — Northern Lights Effect, No JS" by Ahmod Musa
+         (codepen.io/Ahmod-Musa/pen/emNqPQd). Same colors, sizes, 18/24/20 s drift and
+         the 12 s blur pulse. It paints over the stars, meteors and the moon, under the
+         hills/trees and the main snow/garland canvas. Dark-only like the stars; outside
+         .wn-decor, so the glass mask never cuts it. */
+      @property --wn-aurora-a1 { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+      @property --wn-aurora-a2 { syntax: '<angle>'; initial-value: 60deg; inherits: false; }
+      @property --wn-aurora-a3 { syntax: '<angle>'; initial-value: 120deg; inherits: false; }
+      .wn-aurora {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        filter: blur(60px);
+        opacity: 0.75;
+        animation: wn-aurora-breathe 12s ease-in-out infinite alternate;
+      }
+      body:not([data-ds-dark-theme]) .wn-aurora { display: none; }
+      .wn-aurora__band {
+        position: absolute;
+        width: 200%;
+        left: -50%;
+        border-radius: 50%;
+        transform-origin: center center;
+        pointer-events: none;
+      }
+      .wn-aurora__band--1 {
+        height: 55vh;
+        top: -10vh;
+        background: conic-gradient(from var(--wn-aurora-a1) at 40% 60%,
+          transparent 0%,
+          rgba(0, 255, 200, 0.5) 15%,
+          rgba(0, 170, 255, 0.4) 30%,
+          transparent 45%,
+          rgba(170, 68, 255, 0.3) 60%,
+          transparent 75%);
+        animation: wn-aurora-band-1 18s linear infinite;
+      }
+      .wn-aurora__band--2 {
+        height: 60vh;
+        top: 5vh;
+        background: conic-gradient(from var(--wn-aurora-a2) at 60% 40%,
+          transparent 0%,
+          rgba(255, 102, 170, 0.4) 10%,
+          rgba(0, 255, 200, 0.3) 25%,
+          transparent 40%,
+          rgba(0, 170, 255, 0.5) 55%,
+          transparent 70%);
+        animation: wn-aurora-band-2 24s linear infinite reverse;
+      }
+      .wn-aurora__band--3 {
+        height: 50vh;
+        top: -5vh;
+        background: conic-gradient(from var(--wn-aurora-a3) at 30% 70%,
+          transparent 0%,
+          rgba(68, 255, 170, 0.4) 20%,
+          transparent 35%,
+          rgba(255, 102, 170, 0.3) 50%,
+          rgba(170, 68, 255, 0.4) 65%,
+          transparent 80%);
+        animation: wn-aurora-band-3 20s linear infinite;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .wn-aurora { animation: none; }
+        .wn-aurora__band { animation: none; }
+      }
+      @keyframes wn-aurora-breathe {
+        0% { opacity: 0.6; filter: blur(60px); }
+        50% { opacity: 0.85; filter: blur(50px); }
+        100% { opacity: 0.65; filter: blur(70px); }
+      }
+      @keyframes wn-aurora-band-1 { to { --wn-aurora-a1: 360deg; } }
+      @keyframes wn-aurora-band-2 { to { --wn-aurora-a2: 420deg; } }
+      @keyframes wn-aurora-band-3 { to { --wn-aurora-a3: 480deg; } }
+
+      /* Intermittent aurora (settings mode): a plain opacity envelope around the real
+         .wn-aurora. It carries no filter, transform or animation of its own, so at
+         peak (opacity 1) the breathe/blur and band drift above are unchanged; the
+         controller only writes inline opacity and visibility. The standalone preview
+         and aurora demo never get this element from the plugin (the demo brings its
+         own wrapper, whose class is the same and already has these declarations). */
+      .wn-aurora-envelope {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      /* Falling stars (D-043) sit in front of the star canvas: before the moon, the aurora,
+         hills and the main canvas in .wn-scene. Dark-only; reduced motion hides them
+         entirely. */
       .wn-meteors {
         position: absolute;
         inset: 0;
@@ -339,9 +457,9 @@ window.__ModuleLoader__.load({
         .wn-meteors { display: none; }
       }
 
-      /* Sky stars (D-044): the farthest canvas, before the meteor layer and before the
-         hills, moon and main canvas. Dark-only; reduced-motion keeps the static star
-         field. */
+      /* Sky stars (D-044): the farthest canvas, before the meteor layer, the moon, the
+         aurora, the hills and the main canvas. Dark-only; reduced-motion keeps the static
+         star field. */
       .wn-stars {
         position: absolute;
         inset: 0;
@@ -355,9 +473,9 @@ window.__ModuleLoader__.load({
       /* Large decor never shows under the glass: text wins. The mask keeps the art outside
          the active glass rectangle, or above its top edge (there is no glass behind the
          header). On the hero the glass is hidden and the mask is off, so the full scene
-         shows. The garland, stars and snow are outside .wn-decor and still pass under glass.
-         The hills are outside .wn-decor too, but as background they do pass under the glass
-         (D-018). */
+         shows. The garland, stars, aurora and snow are outside .wn-decor and still pass
+         under glass. The hills are outside .wn-decor too, but as background they do pass
+         under the glass (D-018). */
       #winter-night-backdrop:not(.wn-no-pane) .wn-decor {
         -webkit-mask-image:
           linear-gradient(to right, #000 0, #000 calc(var(--wn-glaze-left) - var(--wn-glaze-fade)), rgba(0, 0, 0, 0) calc(var(--wn-glaze-left) - var(--wn-glaze-fade)), rgba(0, 0, 0, 0) calc(var(--wn-glaze-left) + var(--wn-glaze-width) + var(--wn-glaze-fade)), #000 calc(var(--wn-glaze-left) + var(--wn-glaze-width) + var(--wn-glaze-fade)), #000 100%),
@@ -404,6 +522,203 @@ window.__ModuleLoader__.load({
       #winter-night-backdrop.wn-no-pane .wn-glaze { display: none; }
 
       /* Snow and the garland live on .wn-canvas (see createAnimation); stars use .wn-stars. */
+
+      /* ---- Theme settings form (Plugins → Winter Night bundle page) ------------------ */
+      /* Rendered by the Client half into the standard plugins.bundle.config slot, so only
+         the theme's own markup carries these classes; app layout, scrolling and chrome are
+         untouched. Colours are DSH tokens, so the form follows the active light/dark theme.
+         A section has one heading row with its on/off switch; a field is a label, the
+         control, its unit and (for invalid input only) an error line. */
+      .wn-settings {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        min-width: 0;
+        color: var(--dsw-alias-label-primary);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      .wn-settings__head { display: flex; flex-direction: column; gap: 3px; }
+      .wn-settings__title {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.35;
+        color: var(--dsw-alias-label-primary);
+      }
+      .wn-settings__status { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-secondary); }
+      .wn-settings__group {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+        padding: 12px 14px 14px;
+        border: 1px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2));
+        border-radius: 12px;
+        background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+      }
+      .wn-group-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        min-width: 0;
+      }
+      .wn-group-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.35;
+        color: var(--dsw-alias-label-primary);
+      }
+      /* The switch is a real button with role="switch"; its accessible name is the
+         section heading. Track and thumb are decoration. */
+      .wn-switch {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 999px;
+        background: none;
+        cursor: pointer;
+      }
+      .wn-switch:disabled { cursor: default; opacity: 0.6; }
+      .wn-switch:focus-visible {
+        outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+        outline-offset: 3px;
+      }
+      .wn-switch-track {
+        position: relative;
+        flex: none;
+        width: 36px;
+        height: 20px;
+        border-radius: 999px;
+        background: var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.4));
+        transition: background-color 120ms ease;
+      }
+      .wn-switch[aria-checked="true"] .wn-switch-track {
+        background: var(--dsw-alias-state-business-primary);
+      }
+      .wn-switch-thumb {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--dsw-alias-switch-thumb, #ffffff);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+        transition: transform 120ms ease;
+      }
+      .wn-switch[aria-checked="true"] .wn-switch-thumb { transform: translateX(16px); }
+      .wn-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .wn-field[data-disabled="true"] { opacity: 0.55; }
+      .wn-field-label { font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-primary); cursor: default; }
+      /* Segmented positions: one bordered strip with equal-weight segments; on a narrow
+         column the segments wrap into tidy rows instead of overflowing. */
+      .wn-segmented {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px;
+        min-width: 0;
+        padding: 2px;
+        border: 1px solid var(--dsw-alias-border-l3);
+        border-radius: 9px;
+        background: var(--dsw-alias-bg-layer-1);
+      }
+      .wn-segment {
+        flex: 1 1 88px;
+        min-width: 88px;
+        height: 28px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--dsw-alias-label-secondary);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 120ms ease, color 120ms ease;
+      }
+      .wn-segment:hover:not(:disabled):not([aria-checked="true"]) {
+        background: var(--dsw-alias-interactive-bg-hover);
+        color: var(--dsw-alias-label-primary);
+      }
+      .wn-segment[aria-checked="true"] {
+        background: var(--dsw-alias-state-business-primary);
+        color: var(--dsw-alias-label-on-color, #ffffff);
+        font-weight: 600;
+      }
+      .wn-segment:disabled { cursor: default; }
+      .wn-segment:focus-visible {
+        outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+        outline-offset: 1px;
+      }
+      .wn-slider-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+      .wn-slider-col { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; padding-top: 4px; }
+      .wn-range { width: 100%; height: 20px; margin: 0; accent-color: var(--dsw-alias-state-business-primary); cursor: pointer; }
+      .wn-range:disabled { cursor: default; }
+      .wn-number {
+        flex: none;
+        box-sizing: border-box;
+        width: 68px;
+        height: 30px;
+        padding: 0 8px;
+        border: 1px solid var(--dsw-alias-border-l3);
+        border-radius: 8px;
+        background: var(--dsw-alias-bg-layer-1);
+        color: var(--dsw-alias-label-primary);
+        font: inherit;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+      .wn-number:focus-visible {
+        outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+        outline-offset: 1px;
+      }
+      .wn-number:disabled { opacity: 0.6; }
+      .wn-number[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
+      .wn-field-unit {
+        flex: none;
+        min-width: 14px;
+        padding-top: 8px;
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--dsw-alias-label-secondary);
+      }
+      .wn-error { display: block; margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-state-error-primary); }
+      .wn-settings__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+      .wn-button {
+        height: 32px;
+        padding: 0 14px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 120ms ease;
+      }
+      .wn-button:focus-visible {
+        outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+        outline-offset: 2px;
+      }
+      .wn-button:disabled { opacity: 0.55; cursor: default; }
+      .wn-button--primary { background: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-label-on-color, #ffffff); }
+      .wn-button--ghost {
+        background: transparent;
+        color: var(--dsw-alias-label-primary);
+        border-color: var(--dsw-alias-border-l3);
+      }
+      .wn-button--ghost:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+      .wn-settings__notice { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-state-success-primary); }
+      .wn-settings__failure { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-state-error-primary); }
+      .wn-settings__warning { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-state-warn-primary); }
     `;
 
     const isDark = () => document.body.hasAttribute(DARK_ATTR);
@@ -670,8 +985,9 @@ window.__ModuleLoader__.load({
       const scene = document.createElement('div');
       scene.className = 'wn-scene';
       // The star canvas is the very first child (the farthest layer), then the meteor
-      // canvas; both stay behind .wn-hills, .wn-decor (moon) and the main .wn-canvas.
-      // Stars are therefore below falling meteors and below all scenery (D-043, D-044).
+      // canvas; both stay behind the moon (.wn-decor), the aurora, the hills and the main
+      // .wn-canvas. Stars are therefore below falling meteors and below all scenery
+      // (D-043, D-044).
       const starCanvas = document.createElement('canvas');
       starCanvas.className = 'wn-stars';
       const meteorCanvas = document.createElement('canvas');
@@ -747,14 +1063,28 @@ window.__ModuleLoader__.load({
         image.src = assetUrl(treeMode === 'dark' ? dark : light);
         decor.append(image);
       }
+      // Aurora (northern lights): three moving conic bands from the original CodePen live
+      // in the stylesheet. Dark-only; the layer paints over the stars, meteors and moon,
+      // but under the hills, trees and the main canvas.
+      const aurora = document.createElement('div');
+      aurora.className = 'wn-aurora';
+      for (const index of [1, 2, 3]) {
+        const band = document.createElement('span');
+        band.className = `wn-aurora__band wn-aurora__band--${index}`;
+        aurora.append(band);
+      }
       const canvas = document.createElement('canvas');
       canvas.className = 'wn-canvas';
-      // Paint order: stars (deepest), meteors, hills (background under the glass),
-      // decor (moon, masked against the active glass rectangle), canvas (garland and snow
-      // keep passing under the glass). The hills sit outside .wn-decor on purpose
-      // (D-018); stars and meteors sit outside it too (D-043, D-044).
-      scene.append(starCanvas, meteorCanvas, hills, decor, canvas);
-      return { scene, canvas, meteorCanvas, starCanvas };
+      // Paint order: stars (deepest), meteors, decor (moon, masked against the active glass
+      // rectangle), aurora (in front of the moon and stars, behind the hills), hills
+      // (background under the glass), canvas (garland and snow keep passing under the
+      // glass). The hills sit outside .wn-decor on purpose (D-018); stars, meteors and the
+      // aurora sit outside it too (D-043, D-044).
+      scene.append(starCanvas, meteorCanvas, decor, aurora, hills, canvas);
+      // The aurora is returned so the settings-mode controller can wrap it in its opacity
+      // envelope once the theme is attached to the document; legacy/preview mode leaves
+      // it as the direct child it has always been.
+      return { scene, canvas, meteorCanvas, starCanvas, aurora };
     }
 
     /* Exactly four colors, no visual repeats: green, red, blue, yellow. Indices point at
@@ -763,15 +1093,48 @@ window.__ModuleLoader__.load({
     const BULB_VARS = ['--wn-bulb-1', '--wn-bulb-2', '--wn-bulb-3', '--wn-bulb-4'];
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-    /* Snow dynamics (D-042). A stage alternates between a full snowfall and a lull; the
-       target density (0.12–1.0) is reached with a smoothstep ramp. The active flake count
-       grows by spawning and falls only when flakes leave the bottom — nothing is removed
-       in mid-air. The wind is global and varies slowly with gusts; every flake has its own
-       depth, inertia, wind factor and sway. */
-    const SNOW_DENSITY = { calm: [0.12, 0.24], full: [0.82, 1] };
-    const SNOW_STAGE_SECONDS = [60, 180];
-    const SNOW_RAMP_SECONDS = [10, 20];
-    const SNOW_COUNT = { min: 176, max: 360, divisor: 6 };
+    /* Snow dynamics. A stage alternates between a full snowfall and a lull; the target
+       density (a fraction of the configured maximum) is reached with a smoothstep ramp.
+       The active flake count grows by spawning and falls only when flakes leave the
+       bottom — nothing is removed in mid-air. The wind is global and varies slowly with
+       gusts; every flake has its own depth, inertia, wind factor and sway.
+
+       Snow intensity is a cadence mode, not a count: the configured maximum (1–720) is
+       the real capacity in every mode, and a mode only decides how long snowfalls and
+       lulls last and how thin a lull gets. 'occasional' is the original D-042 cycle;
+       'rare' has long thin lulls and short snowfalls; 'frequent' has long snowfalls and
+       short lulls; 'constant' stays at the full maximum with no lulls (smooth ramp in).
+       The standalone preview/demo use the defaults below. */
+    const SNOW_MODES = {
+      rare: {
+        calm: [0.02, 0.06],
+        snow: [0.82, 1],
+        calmSeconds: [150, 240],
+        snowSeconds: [30, 55],
+        rampSeconds: [10, 20],
+      },
+      occasional: {
+        calm: [0.12, 0.24],
+        snow: [0.82, 1],
+        calmSeconds: [60, 180],
+        snowSeconds: [60, 180],
+        rampSeconds: [10, 20],
+      },
+      frequent: {
+        calm: [0.12, 0.24],
+        snow: [0.82, 1],
+        calmSeconds: [25, 45],
+        snowSeconds: [90, 160],
+        rampSeconds: [10, 20],
+      },
+      constant: {
+        calm: [1, 1],
+        snow: [1, 1],
+        calmSeconds: [0, 0],
+        snowSeconds: [0, 0],
+        rampSeconds: [10, 20],
+      },
+    };
     const SNOW_FADE_IN = [0.6, 1.5];
     const SNOW_WIND = { slowA: 14, slowB: 6, gust: 24 };
 
@@ -894,9 +1257,14 @@ window.__ModuleLoader__.load({
      * whole canvas (backdrop-filter), so the look stays the same while one layer replaces
      * ~100 animated DOM/SVG nodes.
      */
-    function createAnimation(canvas) {
+    function createAnimation(canvas, readSnowSettings) {
       const ctx = canvas.getContext('2d');
       if (!ctx) return { destroy() {} };
+      /* Live snow settings (enabled, intensity mode, maxFlakes); the defaults keep the
+         preview/demo snow on the original occasional cycle. */
+      const readSnow = typeof readSnowSettings === 'function'
+        ? readSnowSettings
+        : () => SETTINGS_DEFAULTS.snow;
       let width = 0;
       let height = 0;
       let bulbs = [];
@@ -909,14 +1277,15 @@ window.__ModuleLoader__.load({
       let lastDraw = 0;
       let running = false;
       let snowClock = 0;
+      let snowMode = null;
       const snowStage = {
-        name: 'snow',
+        name: null,
         density: 1,
         from: 1,
         target: 1,
         elapsed: 0,
         ramp: 0,
-        duration: SNOW_STAGE_SECONDS[0] + Math.random() * (SNOW_STAGE_SECONDS[1] - SNOW_STAGE_SECONDS[0]),
+        duration: 0,
       };
 
       function readColors() {
@@ -991,10 +1360,9 @@ window.__ModuleLoader__.load({
         layoutGarland();
       }
 
-      const snowCapacity = () => Math.min(
-        SNOW_COUNT.max,
-        Math.max(SNOW_COUNT.min, Math.round(width / SNOW_COUNT.divisor)),
-      );
+      /* The configured maximum is the real capacity (1–720); there is no
+         width-based cap, so 720 really allows 720 simultaneous flakes. */
+      const snowCapacity = () => readSnow().maxFlakes;
 
       function snowWind(t) {
         const slow = SNOW_WIND.slowA * Math.sin(t * 0.065 + 0.4) + SNOW_WIND.slowB * Math.sin(t * 0.17 + 1.9);
@@ -1031,24 +1399,58 @@ window.__ModuleLoader__.load({
 
       function seedSnow() {
         snow = [];
+        if (!readSnow().enabled) return;
         const capacity = snowCapacity();
         for (let i = 0; i < capacity; i += 1) snow.push(newSnowflake(true, i));
       }
 
-      function beginSnowStage(name) {
-        const range = SNOW_DENSITY[name] || SNOW_DENSITY.full;
+      /** Begin one stage (snowfall or lull) with this mode's duration and target ranges. */
+      function startSnowStage(name, mode) {
+        const spec = SNOW_MODES[mode] || SNOW_MODES.occasional;
+        const range = name === 'calm' ? spec.calm : spec.snow;
+        const durationRange = name === 'calm' ? spec.calmSeconds : spec.snowSeconds;
         snowStage.name = name;
         snowStage.from = snowStage.density;
         snowStage.target = range[0] + Math.random() * (range[1] - range[0]);
         snowStage.elapsed = 0;
-        snowStage.ramp = SNOW_RAMP_SECONDS[0] + Math.random() * (SNOW_RAMP_SECONDS[1] - SNOW_RAMP_SECONDS[0]);
-        snowStage.duration = SNOW_STAGE_SECONDS[0] + Math.random() * (SNOW_STAGE_SECONDS[1] - SNOW_STAGE_SECONDS[0]);
+        snowStage.ramp = spec.rampSeconds[0] + Math.random() * (spec.rampSeconds[1] - spec.rampSeconds[0]);
+        snowStage.duration = durationRange[0] + Math.random() * (durationRange[1] - durationRange[0]);
+      }
+
+      /** 'constant' never switches stages: one smooth ramp to 100 % and hold. */
+      function startConstantSnow() {
+        const spec = SNOW_MODES.constant;
+        snowStage.name = 'constant';
+        snowStage.from = snowStage.density;
+        snowStage.target = 1;
+        snowStage.elapsed = 0;
+        snowStage.ramp = spec.rampSeconds[0] + Math.random() * (spec.rampSeconds[1] - spec.rampSeconds[0]);
+        snowStage.duration = Infinity;
+      }
+
+      /* A new intensity mode starts a new snowfall right away (or the continuous full
+         snow for 'constant'), so the change is visible immediately. */
+      function applySnowMode(settings) {
+        const mode = settings.intensity in SNOW_MODES ? settings.intensity : 'occasional';
+        if (mode === snowMode) return;
+        snowMode = mode;
+        if (mode === 'constant') startConstantSnow();
+        else startSnowStage('snow', mode);
       }
 
       function updateSnowStage(dt) {
+        if (snowMode === 'constant') {
+          // Continuous snowfall: ramp smoothly to 100 % of the maximum and hold it.
+          snowStage.elapsed += dt;
+          const u = snowStage.ramp > 0 ? Math.min(1, snowStage.elapsed / snowStage.ramp) : 1;
+          const eased = u * u * (3 - 2 * u);
+          snowStage.density = snowStage.from + (1 - snowStage.from) * eased;
+          return;
+        }
         snowStage.elapsed += dt;
         if (snowStage.elapsed >= snowStage.duration) {
-          beginSnowStage(snowStage.name === 'snow' ? 'calm' : 'snow');
+          // Alternate a snowfall and a lull using this mode's durations and targets.
+          startSnowStage(snowStage.name === 'snow' ? 'calm' : 'snow', snowMode);
         }
         const u = snowStage.ramp > 0 ? Math.min(1, snowStage.elapsed / snowStage.ramp) : 1;
         const eased = u * u * (3 - 2 * u);
@@ -1056,11 +1458,27 @@ window.__ModuleLoader__.load({
       }
 
       function updateSnow(dt) {
+        const settings = readSnow();
+        // Snow off: simulate nothing. Existing flakes stay frozen, so turning snow
+        // back on resumes the same snowfall.
+        if (!settings.enabled) return;
+        // Snow was enabled while empty (disabled at startup): seed the full capacity.
+        if (snow.length === 0) seedSnow();
+        applySnowMode(settings);
         snowClock += dt;
         const previousDensity = snowStage.density;
         updateSnowStage(dt);
         const wind = snowWind(snowClock);
         const capacity = snowCapacity();
+        // The configured maximum is enforced at once: a lower maximum trims excess
+        // flakes instead of waiting for them to leave the bottom; the stage-driven
+        // density drop below still only stops spawning and never removes a flake in
+        // mid-air (D-042).
+        while (snow.length > capacity) {
+          snow.splice(Math.floor(Math.random() * snow.length), 1);
+        }
+        // The mode's density is a fraction of the configured maximum (a full snowfall
+        // is 82–100 % of it, constant is 100 %); targets never exceed the maximum.
         const target = Math.max(1, Math.round(capacity * snowStage.density));
         const densityDropping = snowStage.density < previousDensity - 1e-9;
         // Lull: stop spawning while the target falls; every existing flake finishes its
@@ -1117,12 +1535,16 @@ window.__ModuleLoader__.load({
 
         if (!reduce) {
           if (dt > 0) updateSnow(dt);
-          ctx.fillStyle = colors.snow;
-          for (const flake of snow) {
-            ctx.globalAlpha = flake.alpha * flake.fade;
-            ctx.beginPath();
-            ctx.arc(flake.x, flake.y, flake.size / 2, 0, Math.PI * 2);
-            ctx.fill();
+          const snowSettings = readSnow();
+          // The garland above always draws; snow is drawn while the section is on.
+          if (snowSettings.enabled) {
+            ctx.fillStyle = colors.snow;
+            for (const flake of snow) {
+              ctx.globalAlpha = flake.alpha * flake.fade;
+              ctx.beginPath();
+              ctx.arc(flake.x, flake.y, flake.size / 2, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
         ctx.globalAlpha = 1;
@@ -1211,10 +1633,11 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Sky stars (D-044). The farthest dark-only canvas, before the meteor layer and
-     * before .wn-hills/.wn-decor, so every dot, ray and halo sits behind falling meteors,
-     * hills, trees, the moon and the main snow/garland canvas. In reduced-motion the
-     * field is drawn once and left static; in light it is cleared (and hidden by CSS).
+     * Sky stars (D-044). The farthest dark-only canvas, before the meteor layer, the moon,
+     * the aurora and the hills, so every dot, ray and halo sits behind falling meteors,
+     * hills, trees, the moon, the aurora and the main snow/garland canvas. In
+     * reduced-motion the field is drawn once and left static; in light it is cleared (and
+     * hidden by CSS).
      */
     function createStars(canvas) {
       const ctx = canvas.getContext('2d');
@@ -1528,8 +1951,8 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Falling stars (D-043). Their own canvas is the very first child of .wn-scene, so it
-     * sits behind the hills, the moon/decor and the main snow canvas. The layer is
+     * Falling stars (D-043). Their own canvas follows the star canvas, so the layer sits
+     * behind the moon/decor, the aurora, the hills and the main snow canvas. It is
      * dark-only (also hidden by CSS) and disabled for prefers-reduced-motion. Each meteor
      * draws its line as it flies, holds the frozen trail, then removes old history points
      * from the tail toward the nose, while a small cold-white flash expands and fades at
@@ -1847,6 +2270,229 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Intermittent aurora (settings mode only). Wraps the real .wn-aurora in a
+     * plain opacity envelope; the wrapper adds no filter, transform or animation,
+     * so at peak (opacity 1) the layer is exactly the original always-on aurora.
+     * The schedule:
+     *   - rise 12 s (smoothstep 0→1), peak = max(0, duration − 24) s, fall 12 s
+     *     (smoothstep 1→0); duration is the whole visible event (24–180 s);
+     *   - interval 'constant' → envelope stays at opacity 1, no timers, duration unused;
+     *   - interval 2-3m / 5-8m / 12-18m → start-to-start interval drawn uniformly in
+     *     120–180 / 300–480 / 720–1080 s, never before the current event ends; the
+     *     first event starts 10 s after activation or a reschedule (enable, interval
+     *     change, leaving reduced motion);
+     *   - off → envelope hidden (hidden attribute + opacity 0), no timers;
+     *   - prefers-reduced-motion → static peak (opacity 1, visible), no timers.
+     * Only DSH with settings services creates this controller; the standalone
+     * preview and the aurora demo keep the legacy unwrapped always-on layer (the
+     * demo supplies its own envelope with the same class).
+     */
+    function createAuroraEnvelope(aurora) {
+      const envelope = document.createElement('div');
+      envelope.className = 'wn-aurora-envelope';
+      envelope.setAttribute('aria-hidden', 'true');
+      aurora.replaceWith(envelope);
+      envelope.append(aurora);
+
+      let enabled = SETTINGS_DEFAULTS.aurora.enabled;
+      let interval = AURORA_DEFAULT_INTERVAL;
+      let duration = SETTINGS_DEFAULTS.aurora.duration;
+      let mode = 'idle'; // idle | rise | peak | fall | constant | static | off
+      let timer = 0;
+      let raf = 0;
+      let eventStart = 0;
+      let nextIntervalMs = 0;
+      let disposed = false;
+      let applied = false;
+
+      const smoothstep = (u) => {
+        const x = Math.min(1, Math.max(0, u));
+        return x * x * (3 - 2 * x);
+      };
+      const peakSeconds = () => Math.max(0, duration - AURORA_RISE_SECONDS - AURORA_FALL_SECONDS);
+
+      function paint(opacity, visible) {
+        envelope.style.opacity = String(opacity);
+        envelope.style.visibility = visible ? 'visible' : 'hidden';
+      }
+      function clearTimer() {
+        if (timer) {
+          clearTimeout(timer);
+          timer = 0;
+        }
+      }
+      function cancelRaf() {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      }
+      function stopCycle() {
+        clearTimer();
+        cancelRaf();
+        eventStart = 0;
+        nextIntervalMs = 0;
+      }
+      function hide() {
+        paint(0, false);
+      }
+
+      /** Start-to-start interval for the next cycle, in ms: uniform within the mode's range. */
+      function nextInterval() {
+        const range = AURORA_INTERVAL_RANGES[interval] || AURORA_INTERVAL_RANGES[AURORA_DEFAULT_INTERVAL];
+        return (range[0] + Math.random() * (range[1] - range[0])) * 1000;
+      }
+
+      function startEvent() {
+        timer = 0;
+        if (disposed || !enabled) return;
+        if (reduceMotion.matches) {
+          showStatic();
+          return;
+        }
+        if (interval === 'constant') {
+          showConstant();
+          return;
+        }
+        cancelRaf();
+        eventStart = performance.now();
+        nextIntervalMs = nextInterval();
+        mode = 'rise';
+        tick(eventStart);
+      }
+
+      function finishEvent() {
+        raf = 0;
+        mode = 'idle';
+        hide();
+        // Start-to-start, but never before this event ended: a long duration with
+        // a short interval starts the next event immediately without overlapping.
+        const endAt = eventStart + duration * 1000;
+        const nextAt = Math.max(eventStart + nextIntervalMs, endAt);
+        clearTimer();
+        timer = setTimeout(startEvent, Math.max(0, nextAt - performance.now()));
+      }
+
+      function tick(now) {
+        raf = 0;
+        if (disposed || mode === 'idle' || mode === 'constant' || mode === 'static' || mode === 'off') return;
+        const elapsed = Math.max(0, (now - eventStart) / 1000);
+        const peak = peakSeconds();
+        if (elapsed >= duration) {
+          finishEvent();
+          return;
+        }
+        let opacity;
+        if (elapsed < AURORA_RISE_SECONDS) {
+          mode = 'rise';
+          opacity = smoothstep(elapsed / AURORA_RISE_SECONDS);
+        } else if (elapsed < AURORA_RISE_SECONDS + peak) {
+          mode = 'peak';
+          opacity = 1;
+        } else {
+          mode = 'fall';
+          opacity = smoothstep((duration - elapsed) / AURORA_FALL_SECONDS);
+        }
+        paint(opacity, true);
+        raf = requestAnimationFrame(tick);
+      }
+
+      function showConstant() {
+        stopCycle();
+        mode = 'constant';
+        envelope.hidden = false;
+        paint(1, true);
+      }
+
+      function showStatic() {
+        stopCycle();
+        mode = 'static';
+        envelope.hidden = false;
+        paint(1, true);
+      }
+
+      function showOff() {
+        stopCycle();
+        mode = 'off';
+        hide();
+        envelope.hidden = true;
+      }
+
+      /** Restart the periodic cycle: idle for 10 s, then a fresh interval in the mode's range. */
+      function resetPeriodic() {
+        stopCycle();
+        mode = 'idle';
+        envelope.hidden = false;
+        hide();
+        timer = setTimeout(startEvent, AURORA_FIRST_DELAY_SECONDS * 1000);
+      }
+
+      function rescheduleForEnvironment() {
+        if (!enabled) {
+          showOff();
+          return;
+        }
+        if (reduceMotion.matches) {
+          showStatic();
+          return;
+        }
+        if (interval === 'constant') {
+          showConstant();
+          return;
+        }
+        resetPeriodic();
+      }
+
+      /** Apply one accepted settings snapshot; called on load, save and external updates. */
+      function apply(next) {
+        if (disposed) return;
+        const previousEnabled = enabled;
+        const previousInterval = interval;
+        enabled = next.enabled;
+        interval = next.interval;
+        duration = next.duration;
+        if (!enabled) {
+          showOff();
+          applied = true;
+          return;
+        }
+        if (reduceMotion.matches) {
+          showStatic();
+          applied = true;
+          return;
+        }
+        if (interval === 'constant') {
+          showConstant();
+          applied = true;
+          return;
+        }
+        if (!applied || !previousEnabled || previousInterval !== interval) {
+          // First application, re-enable, or an interval change: restart cleanly
+          // from the 10 s lead-in. This also leaves constant/static/off modes.
+          resetPeriodic();
+        }
+        // Otherwise only duration changed: an active event reads the new value on
+        // its next frame, an idle wait keeps its remaining delay, and constant mode
+        // ignores duration altogether. A shorter duration ends an active event on
+        // its next frame through finishEvent(), which never starts before that end.
+        applied = true;
+      }
+
+      const onReduceChange = () => { rescheduleForEnvironment(); };
+      reduceMotion.addEventListener('change', onReduceChange);
+
+      return {
+        apply,
+        destroy() {
+          if (disposed) return;
+          disposed = true;
+          stopCycle();
+          reduceMotion.removeEventListener('change', onReduceChange);
+        },
+      };
+    }
+
+    /**
      * Publish the geometry the theme needs: the active glass rectangle (the conversation
      * column under its header, or the main content column on full-page sections), whether a
      * transcript exists, and the usage strip height. Host variables die with the host; the
@@ -2139,8 +2785,551 @@ window.__ModuleLoader__.load({
       };
     }
 
+    /* ---- User settings plumbing ---------------------------------------------------- */
+
+    /** Settings sink of the installed scene; null while no theme is installed. */
+    let activeTheme = null;
+    /** Panel component built once per module materialization (React required lazily). */
+    let settingsPanel = null;
+
+    /** Snow intensity positions, in visible order. */
+    const SNOW_INTENSITY_OPTIONS = [
+      { value: 'rare', labelKey: 'snowRare' },
+      { value: 'occasional', labelKey: 'snowOccasional' },
+      { value: 'frequent', labelKey: 'snowFrequent' },
+      { value: 'constant', labelKey: 'snowConstant' },
+    ];
+    /** Aurora interval positions, in visible order. */
+    const AURORA_INTERVAL_OPTIONS = [
+      { value: 'constant', labelKey: 'intervalConstant' },
+      { value: '2-3m', labelKey: 'interval2to3' },
+      { value: '5-8m', labelKey: 'interval5to8' },
+      { value: '12-18m', labelKey: 'interval12to18' },
+    ];
+
+    /** Clamp one numeric setting; anything that is not a finite number falls back. */
+    function numberSetting(value, fallback, min, max) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+      return Math.min(max, Math.max(min, Math.round(value)));
+    }
+
+    /** Pick a string position from the allowed values, or the default. */
+    function optionSetting(value, allowed, fallback) {
+      return allowed.some((option) => option.value === value) ? value : fallback;
+    }
+
+    /** Normalize any accepted Host section (or an absent/partial one) to the six live settings. */
+    function normalizeSettings(raw) {
+      const source = raw && typeof raw === 'object' ? raw : {};
+      const snow = source.snow && typeof source.snow === 'object' ? source.snow : {};
+      const aurora = source.aurora && typeof source.aurora === 'object' ? source.aurora : {};
+      return {
+        snow: {
+          enabled: typeof snow.enabled === 'boolean' ? snow.enabled : SETTINGS_DEFAULTS.snow.enabled,
+          intensity: optionSetting(snow.intensity, SNOW_INTENSITY_OPTIONS, SETTINGS_DEFAULTS.snow.intensity),
+          maxFlakes: numberSetting(snow.maxFlakes, SETTINGS_DEFAULTS.snow.maxFlakes, 1, 720),
+        },
+        aurora: {
+          enabled: typeof aurora.enabled === 'boolean' ? aurora.enabled : SETTINGS_DEFAULTS.aurora.enabled,
+          interval: optionSetting(aurora.interval, AURORA_INTERVAL_OPTIONS, SETTINGS_DEFAULTS.aurora.interval),
+          duration: numberSetting(aurora.duration, SETTINGS_DEFAULTS.aurora.duration, 24, 180),
+        },
+      };
+    }
+
+    function sameSettings(a, b) {
+      return a.snow.enabled === b.snow.enabled
+        && a.snow.intensity === b.snow.intensity
+        && a.snow.maxFlakes === b.snow.maxFlakes
+        && a.aurora.enabled === b.aurora.enabled
+        && a.aurora.interval === b.aurora.interval
+        && a.aurora.duration === b.aurora.duration;
+    }
+
+    /** Atomic Host mutation: one `set` per changed field, all under one revision fence. */
+    function diffOps(accepted, next) {
+      const ops = [];
+      const add = (path, before, after) => {
+        if (before !== after) ops.push({ op: 'set', path, value: after });
+      };
+      add(['snow', 'enabled'], accepted.snow.enabled, next.snow.enabled);
+      add(['snow', 'intensity'], accepted.snow.intensity, next.snow.intensity);
+      add(['snow', 'maxFlakes'], accepted.snow.maxFlakes, next.snow.maxFlakes);
+      add(['aurora', 'enabled'], accepted.aurora.enabled, next.aurora.enabled);
+      add(['aurora', 'interval'], accepted.aurora.interval, next.aurora.interval);
+      add(['aurora', 'duration'], accepted.aurora.duration, next.aurora.duration);
+      return ops;
+    }
+
+    /**
+     * Russian and English copy for the settings panel, registered through the DSH locale
+     * service under SETTINGS_NS. Both dictionaries carry the same keys; English is also
+     * the fallback for other active locales. The form has no descriptions or hints — only
+     * the title, two sections, control labels, units, buttons and short statuses.
+     */
+    const SETTINGS_LOCALE = {
+      ru: {
+        title: 'Настройки темы',
+        loading: 'Загрузка настроек…',
+        unavailable: 'Настройки недоступны: профиль не предоставляет раздел «{ns}».',
+        readOnly: 'Настройки доступны только для чтения: профиль не принимает запись.',
+        snow: 'Снег',
+        aurora: 'Северное сияние',
+        intensity: 'Интенсивность',
+        maximum: 'Максимум',
+        interval: 'Интервал',
+        duration: 'Длительность',
+        snowRare: 'Редко',
+        snowOccasional: 'Временами',
+        snowFrequent: 'Часто',
+        snowConstant: 'Постоянно',
+        intervalConstant: 'Постоянно',
+        interval2to3: '2–3 мин',
+        interval5to8: '5–8 мин',
+        interval12to18: '12–18 мин',
+        unitFlakes: 'шт.',
+        unitSeconds: 'с',
+        save: 'Сохранить',
+        discard: 'Отменить',
+        saving: 'Сохранение…',
+        saved: 'Сохранено.',
+        saveRejected: 'Не удалось сохранить: настройки изменились в другом окне или были отклонены. Показаны актуальные значения.',
+        saveFailed: 'Ошибка сохранения: {message}',
+        invalidNumber: 'Введите целое число от {min} до {max}.',
+      },
+      en: {
+        title: 'Theme settings',
+        loading: 'Loading settings…',
+        unavailable: 'Settings are unavailable: the profile does not serve the “{ns}” section.',
+        readOnly: 'Settings are read-only: the profile does not accept writes.',
+        snow: 'Snow',
+        aurora: 'Aurora',
+        intensity: 'Intensity',
+        maximum: 'Maximum',
+        interval: 'Interval',
+        duration: 'Duration',
+        snowRare: 'Rare',
+        snowOccasional: 'Occasional',
+        snowFrequent: 'Frequent',
+        snowConstant: 'Constant',
+        intervalConstant: 'Constant',
+        interval2to3: '2–3 min',
+        interval5to8: '5–8 min',
+        interval12to18: '12–18 min',
+        unitFlakes: 'pcs',
+        unitSeconds: 's',
+        save: 'Save',
+        discard: 'Discard',
+        saving: 'Saving…',
+        saved: 'Saved.',
+        saveRejected: 'Could not save: the settings changed in another window or were rejected. Current values are shown.',
+        saveFailed: 'Save failed: {message}',
+        invalidNumber: 'Enter a whole number from {min} to {max}.',
+      },
+    };
+
+    /** Build (once) the React settings panel; React comes from the browser module table. */
+    function getSettingsPanel() {
+      if (settingsPanel === null) settingsPanel = createSettingsPanel(require('react'));
+      return settingsPanel;
+    }
+
+    /** Build the settings form component against the React instance from the module table. */
+    function createSettingsPanel(React) {
+      const { useEffect, useRef, useState } = React;
+      const h = React.createElement;
+
+      /** Section on/off switch; its accessible name is the section heading. */
+      function SectionSwitch(props) {
+        const { id, labelledBy, checked, disabled, onChange } = props;
+        return h('button', {
+          id,
+          type: 'button',
+          role: 'switch',
+          'aria-checked': checked,
+          'aria-labelledby': labelledBy,
+          disabled,
+          className: 'wn-switch',
+          onClick: () => { if (!disabled) onChange(!checked); },
+        }, h('span', { className: 'wn-switch-track', 'aria-hidden': 'true' },
+          h('span', { className: 'wn-switch-thumb' }),
+        ));
+      }
+
+      /**
+       * Segmented positional radio group. Real buttons with role=radio inside a
+       * radiogroup: aria-checked, roving tabindex, Arrow/Home/End selection; Space and
+       * Enter click natively.
+       */
+      function Segmented(props) {
+        const { labelId, label, value, options, disabled, onChange, t } = props;
+        const refs = useRef({});
+        const move = (event, index) => {
+          let nextIndex = null;
+          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % options.length;
+          else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index - 1 + options.length) % options.length;
+          else if (event.key === 'Home') nextIndex = 0;
+          else if (event.key === 'End') nextIndex = options.length - 1;
+          if (nextIndex === null) return;
+          event.preventDefault();
+          if (disabled) return;
+          const next = options[nextIndex];
+          onChange(next.value);
+          const target = refs.current[next.value];
+          if (target) target.focus();
+        };
+        const hasSelected = options.some((option) => option.value === value);
+        return h('div', { className: 'wn-field', 'data-disabled': disabled ? 'true' : undefined },
+          h('span', { id: labelId, className: 'wn-field-label' }, label),
+          h('div', {
+            role: 'radiogroup',
+            'aria-labelledby': labelId,
+            className: 'wn-segmented',
+            'data-disabled': disabled ? 'true' : undefined,
+          }, options.map((option, index) => h('button', {
+            key: option.value,
+            ref: (element) => { refs.current[option.value] = element; },
+            type: 'button',
+            role: 'radio',
+            'aria-checked': option.value === value,
+            tabIndex: option.value === value || (!hasSelected && index === 0) ? 0 : -1,
+            disabled,
+            className: 'wn-segment',
+            onClick: () => { if (!disabled) onChange(option.value); },
+            onKeyDown: (event) => move(event, index),
+          }, t(option.labelKey)))),
+        );
+      }
+
+      /** Slider + numeric input for one integer setting; validates before committing. */
+      function NumberField(props) {
+        const {
+          id, label, value, min, max, unit, disabled, valueText, resetToken,
+          onChange, onValidity, t,
+        } = props;
+        const [text, setText] = useState(String(value));
+        const [error, setError] = useState(null);
+        const rangeId = `${id}-range`;
+        const numberId = `${id}-number`;
+        const labelId = `${id}-label`;
+        const errorId = `${id}-error`;
+
+        // External value changes (slider, snapshot, reset) always win over typed text.
+        useEffect(() => {
+          setText(String(value));
+          setError(null);
+          onValidity(id, true);
+        }, [value, resetToken]);
+
+        // Disabling a field (section off, interval Constant, saving, read-only) drops a
+        // half-typed invalid value so it cannot keep the Save button blocked.
+        useEffect(() => {
+          if (!disabled) return;
+          setText(String(value));
+          setError(null);
+          onValidity(id, true);
+        }, [disabled]);
+
+        const commitText = (raw) => {
+          setText(raw);
+          const trimmed = raw.trim();
+          const parsed = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+          if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+            setError(t('invalidNumber', { min, max }));
+            onValidity(id, false);
+            return;
+          }
+          setError(null);
+          onValidity(id, true);
+          onChange(parsed);
+        };
+
+        const commitRange = (raw) => {
+          const parsed = Number(raw);
+          if (!Number.isFinite(parsed)) return;
+          setError(null);
+          onValidity(id, true);
+          onChange(parsed);
+        };
+
+        const normalizeText = () => {
+          if (text !== String(value)) setText(String(value));
+          if (error) {
+            setError(null);
+            onValidity(id, true);
+          }
+        };
+
+        return h('div', { className: 'wn-field', 'data-disabled': disabled ? 'true' : undefined },
+          h('label', { id: labelId, className: 'wn-field-label', htmlFor: numberId }, label),
+          h('div', { className: 'wn-slider-row' },
+            h('div', { className: 'wn-slider-col' },
+              h('input', {
+                type: 'range',
+                id: rangeId,
+                className: 'wn-range',
+                min,
+                max,
+                step: 1,
+                value,
+                disabled,
+                'aria-labelledby': labelId,
+                'aria-valuetext': valueText || `${value}${unit || ''}`,
+                onChange: (event) => commitRange(event.target.value),
+              }),
+            ),
+            h('input', {
+              type: 'number',
+              id: numberId,
+              className: 'wn-number',
+              min,
+              max,
+              step: 1,
+              value: text,
+              disabled,
+              inputMode: 'numeric',
+              autoComplete: 'off',
+              'aria-labelledby': labelId,
+              'aria-describedby': error ? errorId : undefined,
+              'aria-invalid': error ? 'true' : undefined,
+              onChange: (event) => commitText(event.target.value),
+              onBlur: normalizeText,
+            }),
+            unit ? h('span', { className: 'wn-field-unit', 'aria-hidden': 'true' }, unit) : null,
+          ),
+          error ? h('span', { id: errorId, className: 'wn-error', role: 'alert' }, error) : null,
+        );
+      }
+
+      /** Bundle-page settings form (plugins.bundle.config, view: 'page'). */
+      function WinterNightSettingsPanel(props) {
+        const t = props.t;
+        const form = props.form;
+        const [snapshot, setSnapshot] = useState(() => form.getSnapshot());
+        const [draft, setDraft] = useState(null);
+        const [notice, setNotice] = useState(null);
+        const [error, setError] = useState(null);
+        const [saving, setSaving] = useState(false);
+        const [invalid, setInvalid] = useState({});
+        const [resetToken, setResetToken] = useState(0);
+        const mounted = useRef(true);
+
+        useEffect(() => {
+          mounted.current = true;
+          return () => { mounted.current = false; };
+        }, []);
+
+        useEffect(() => {
+          const sync = () => { setSnapshot(form.getSnapshot()); };
+          sync();
+          return form.subscribe(sync);
+        }, [form]);
+
+        useEffect(() => {
+          if (snapshot.status === 'ready') return;
+          setDraft(null);
+          setInvalid({});
+          setError(null);
+          setNotice(null);
+        }, [snapshot.status]);
+
+        const accepted = normalizeSettings(snapshot.value);
+        const values = draft ? draft.values : accepted;
+        const dirty = draft !== null && !sameSettings(draft.values, accepted);
+        const readOnly = snapshot.status === 'ready' && snapshot.writable === false;
+        const controlsDisabled = saving || readOnly;
+        const hasInvalid = Object.keys(invalid).length > 0;
+
+        const markValidity = (fieldId, ok) => {
+          setInvalid((previous) => {
+            const has = Object.prototype.hasOwnProperty.call(previous, fieldId);
+            if (ok ? !has : has) return previous;
+            if (ok) {
+              const next = { ...previous };
+              delete next[fieldId];
+              return next;
+            }
+            return { ...previous, [fieldId]: true };
+          });
+        };
+
+        const updateDraft = (mutate) => {
+          const base = draft ? draft.values : accepted;
+          const next = { snow: { ...base.snow }, aurora: { ...base.aurora } };
+          mutate(next);
+          setNotice(null);
+          setError(null);
+          if (sameSettings(next, accepted)) {
+            setDraft(null);
+          } else {
+            setDraft({ values: next, revision: draft ? draft.revision : snapshot.revision });
+          }
+        };
+
+        const resetDraft = () => {
+          setDraft(null);
+          setInvalid({});
+          setError(null);
+          setNotice(null);
+          setResetToken((token) => token + 1);
+        };
+
+        const save = async () => {
+          if (!draft || saving || readOnly || hasInvalid) return;
+          const ops = diffOps(accepted, draft.values);
+          setNotice(null);
+          setError(null);
+          if (ops.length === 0) {
+            setDraft(null);
+            return;
+          }
+          setSaving(true);
+          try {
+            const ok = await form.mutate(ops, draft.revision);
+            if (!mounted.current) return;
+            setDraft(null);
+            setInvalid({});
+            setResetToken((token) => token + 1);
+            if (ok) setNotice(t('saved'));
+            else setError(t('saveRejected'));
+          } catch (failure) {
+            if (!mounted.current) return;
+            setError(t('saveFailed', {
+              message: failure && failure.message ? failure.message : String(failure),
+            }));
+          } finally {
+            if (mounted.current) setSaving(false);
+          }
+        };
+
+        const titleId = 'wn-settings-title';
+        const head = h('div', { className: 'wn-settings__head' },
+          h('h3', { id: titleId, className: 'wn-settings__title' }, t('title')),
+        );
+
+        if (snapshot.status === 'loading') {
+          return h('section', { className: 'wn-settings', 'aria-labelledby': titleId, 'aria-busy': 'true' },
+            head,
+            h('p', { className: 'wn-settings__status', role: 'status', 'aria-live': 'polite' }, t('loading')),
+          );
+        }
+        if (snapshot.status === 'unavailable') {
+          return h('section', { className: 'wn-settings', 'aria-labelledby': titleId },
+            head,
+            h('p', { className: 'wn-settings__failure', role: 'status' }, t('unavailable', { ns: SETTINGS_ENTRY_ID })),
+          );
+        }
+
+        const snow = values.snow;
+        const aurora = values.aurora;
+        const snowFieldsDisabled = controlsDisabled || !snow.enabled;
+        const auroraFieldsDisabled = controlsDisabled || !aurora.enabled;
+        const durationDisabled = auroraFieldsDisabled || aurora.interval === 'constant';
+
+        const sectionHead = (id, headingId, title, checked, onToggle) => h('div', { className: 'wn-group-head' },
+          h('h4', { id: headingId, className: 'wn-group-title' }, title),
+          h(SectionSwitch, {
+            id,
+            labelledBy: headingId,
+            checked,
+            disabled: controlsDisabled,
+            onChange: onToggle,
+          }),
+        );
+
+        const snowGroup = h('section', { className: 'wn-settings__group', 'aria-labelledby': 'wn-snow-title' },
+          sectionHead('wn-snow-enabled', 'wn-snow-title', t('snow'), snow.enabled, (checked) => {
+            updateDraft((next) => { next.snow.enabled = checked; });
+          }),
+          h(Segmented, {
+            labelId: 'wn-snow-intensity-label',
+            label: t('intensity'),
+            value: snow.intensity,
+            options: SNOW_INTENSITY_OPTIONS,
+            disabled: snowFieldsDisabled,
+            t,
+            onChange: (value) => updateDraft((next) => { next.snow.intensity = value; }),
+          }),
+          h(NumberField, {
+            id: 'wn-snow-max',
+            label: t('maximum'),
+            value: snow.maxFlakes,
+            min: 1,
+            max: 720,
+            unit: t('unitFlakes'),
+            valueText: `${snow.maxFlakes} ${t('unitFlakes')}`,
+            disabled: snowFieldsDisabled,
+            resetToken,
+            t,
+            onChange: (value) => updateDraft((next) => { next.snow.maxFlakes = value; }),
+            onValidity: markValidity,
+          }),
+        );
+
+        const auroraGroup = h('section', { className: 'wn-settings__group', 'aria-labelledby': 'wn-aurora-title' },
+          sectionHead('wn-aurora-enabled', 'wn-aurora-title', t('aurora'), aurora.enabled, (checked) => {
+            updateDraft((next) => { next.aurora.enabled = checked; });
+          }),
+          h(Segmented, {
+            labelId: 'wn-aurora-interval-label',
+            label: t('interval'),
+            value: aurora.interval,
+            options: AURORA_INTERVAL_OPTIONS,
+            disabled: auroraFieldsDisabled,
+            t,
+            onChange: (value) => updateDraft((next) => { next.aurora.interval = value; }),
+          }),
+          h(NumberField, {
+            id: 'wn-aurora-duration',
+            label: t('duration'),
+            value: aurora.duration,
+            min: 24,
+            max: 180,
+            unit: t('unitSeconds'),
+            valueText: `${aurora.duration} ${t('unitSeconds')}`,
+            disabled: durationDisabled,
+            resetToken,
+            t,
+            onChange: (value) => updateDraft((next) => { next.aurora.duration = value; }),
+            onValidity: markValidity,
+          }),
+        );
+
+        const status = saving ? t('saving') : notice;
+        const actions = h('div', { className: 'wn-settings__actions' },
+          h('button', {
+            id: 'wn-settings-save',
+            type: 'button',
+            className: 'wn-button wn-button--primary',
+            disabled: !dirty || saving || readOnly || hasInvalid,
+            'aria-busy': saving ? 'true' : undefined,
+            onClick: save,
+          }, t('save')),
+          h('button', {
+            id: 'wn-settings-discard',
+            type: 'button',
+            className: 'wn-button wn-button--ghost',
+            disabled: !dirty || saving,
+            onClick: resetDraft,
+          }, t('discard')),
+          status ? h('span', { className: 'wn-settings__notice', role: 'status', 'aria-live': 'polite' }, status) : null,
+          error ? h('span', { className: 'wn-settings__failure', role: 'alert' }, error) : null,
+        );
+
+        return h('section', { className: 'wn-settings', 'aria-labelledby': titleId },
+          head,
+          readOnly ? h('p', { className: 'wn-settings__warning', role: 'status' }, t('readOnly')) : null,
+          snowGroup,
+          auroraGroup,
+          actions,
+        );
+      }
+
+      return WinterNightSettingsPanel;
+    }
+
     /** Install the stylesheet, the background layer and everything that animates in it. */
-    function installTheme() {
+    function installTheme(options = {}) {
       // Only one copy of the theme may exist: a hot reload or a second apply otherwise
       // leaves an older host with its own glass behind (a stale host with the default
       // 920px pane was the visible "glass" on the hero, D-028). Dispose the previous
@@ -2163,18 +3352,45 @@ window.__ModuleLoader__.load({
       // prevents the default 920px pane from flashing on the hero (D-028).
       host.classList.add('wn-no-pane');
 
-      const { scene, canvas, meteorCanvas, starCanvas } = createScene();
+      const { scene, canvas, meteorCanvas, starCanvas, aurora } = createScene();
       const glaze = document.createElement('div');
       glaze.className = 'wn-glaze';
-      // Paint order inside the host: sharp scene (decor + animated canvas) -> glass. The
-      // glass blurs the canvas, the garland and the snowfall; the interface is above.
+      // Paint order inside the host: sharp scene (stars, meteors, moon, aurora, hills,
+      // animated canvas) -> glass. The glass blurs the canvas, the garland, the aurora
+      // and the snowfall; the interface is above.
       host.append(scene, glaze);
       document.body.append(host);
 
-      const animation = createAnimation(canvas);
+      // Live settings shared by the running controllers. normalizeSettings() returns
+      // fresh objects, so the defaults are never mutated.
+      const liveSettings = normalizeSettings(undefined);
+      const animation = createAnimation(canvas, () => liveSettings.snow);
       const meteors = createMeteors(meteorCanvas);
       const stars = createStars(starCanvas);
       const geometry = publishGeometry(host);
+
+      // Settings mode wraps the real aurora in the envelope controller and starts from
+      // the schema defaults (first event in 10 s). Legacy mode (preview/demo) leaves the
+      // aurora as the direct scene child it has always been.
+      let auroraEnvelope = null;
+      if (options.controlled) {
+        auroraEnvelope = createAuroraEnvelope(aurora);
+        auroraEnvelope.apply(liveSettings.aurora);
+      }
+
+      // Apply one accepted Host settings section to the running scene. The first call in
+      // a legacy runtime (no configForms at install time, settings service appeared
+      // later) upgrades the always-on aurora to the controlled one; the preview/demo
+      // never call this because they have no settings services.
+      const applySettings = (raw) => {
+        const next = normalizeSettings(raw);
+        liveSettings.snow = next.snow;
+        liveSettings.aurora = next.aurora;
+        if (!auroraEnvelope) auroraEnvelope = createAuroraEnvelope(aurora);
+        auroraEnvelope.apply(next.aurora);
+      };
+      const themeHandle = { applySettings };
+      activeTheme = themeHandle;
 
       let disposed = false;
       const cleanup = () => {
@@ -2183,6 +3399,8 @@ window.__ModuleLoader__.load({
         animation.destroy();
         meteors.destroy();
         stars.destroy();
+        if (auroraEnvelope) auroraEnvelope.destroy();
+        if (activeTheme === themeHandle) activeTheme = null;
         geometry();
         style.remove();
         host.remove();
@@ -2214,8 +3432,57 @@ window.__ModuleLoader__.load({
         };
       });
 
-      // Stylesheet + background layer: scene, animated canvas, glass.
-      ctx.effect(() => installTheme());
+      // DSH has the settings services. The standalone preview and the aurora demo use a
+      // minimal fake ctx ({ effect, theme }) without `get`/`inject`: only a real context
+      // with configForms gets the scheduled/enveloped aurora; everything else keeps the
+      // legacy always-on layer untouched (the demo brings its own envelope).
+      const controlled = typeof ctx.get === 'function' && typeof ctx.inject === 'function'
+        && ctx.get('configForms') != null;
+
+      // Stylesheet + background layer: scene, animated canvas, glass, aurora controller.
+      ctx.effect(() => installTheme({ controlled }));
+
+      if (typeof ctx.inject !== 'function') return;
+
+      // Optional settings integration: live accepted values reach the scene, and the
+      // standard form is registered on the bundle's Plugins page. A configForms service
+      // that appears later upgrades a legacy layer through activeTheme.applySettings.
+      ctx.inject(['configForms'], (configScope) => {
+        const form = configScope.configForms.get(SETTINGS_ENTRY_ID);
+        const applyAccepted = () => {
+          const snapshot = form.getSnapshot();
+          if (snapshot.status !== 'ready' || snapshot.value === undefined) return;
+          if (activeTheme) activeTheme.applySettings(snapshot.value);
+        };
+        configScope.effect(() => {
+          applyAccepted();
+          return form.subscribe(applyAccepted);
+        }, 'winter-night: settings → scene');
+
+        // The form itself only needs slots and locale; keeping them optional lets a
+        // profile without them still apply saved settings to the scene.
+        configScope.inject(['slots', 'locale'], (uiScope) => {
+          uiScope.effect(
+            () => uiScope.locale.register(SETTINGS_NS, SETTINGS_LOCALE),
+            'winter-night: settings dictionaries',
+          );
+          // Register while the Host serves our namespace (whileServed) and while the
+          // Plugins page declares plugins.bundle.config. That keyed slot is keyed by the
+          // bundle package name; the component receives only { view: 'page' } and reads
+          // the shared Host form itself (configForms.get('theme-winter-night')).
+          uiScope.effect(() => configScope.configForms.whileServed([SETTINGS_ENTRY_ID], () => (
+            uiScope.slots.inject('plugins.bundle.config', () => {
+              const Panel = getSettingsPanel();
+              return uiScope.slots.register({
+                name: 'plugins.bundle.config',
+                key: PLUGIN_ID,
+                locale: SETTINGS_NS,
+                inject: () => ({ form }),
+              }, Panel);
+            })
+          )), 'winter-night: settings page');
+        });
+      });
     }
 
     return { inject: ['theme'], apply };
